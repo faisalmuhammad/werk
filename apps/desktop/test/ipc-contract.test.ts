@@ -269,3 +269,12 @@ test('an approval may carry the proposal as the user changed it, validated like 
     answer({type: 'mcp.setSecret', name: 'not a name', value: 'x'}),
   );
 });
+
+test('file icon themes accept a bounded folder id or the default', () => {
+  parse('iconThemes');
+  parse('openIconThemes');
+  parse('selectIconTheme', '');
+  parse('selectIconTheme', 'monospace');
+  assert.throws(() => parse('selectIconTheme', 'x'.repeat(256)));
+  assert.throws(() => parse('openIconThemes', '/tmp'));
+});

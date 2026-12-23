@@ -1,6 +1,7 @@
 import {FileIcon, FolderIcon, MessageSquareIcon, PlugIcon} from 'lucide-react';
 import type {ReactElement} from 'react';
 
+import {FileTypeIcon} from '@/components/file-type-icon';
 import {BotFace} from '@/features/bots/bot-face';
 import {ProjectGlyph} from '@/features/projects/project-icon';
 
@@ -53,6 +54,15 @@ export function MentionIcon({
         width={size}
         height={size}
         className="inline-block rounded-[3px] object-cover ring-1 ring-black/5"
+      />
+    );
+  if (m.kind === 'file' || m.kind === 'folder')
+    return (
+      <FileTypeIcon
+        path={m.target}
+        folder={m.kind === 'folder'}
+        size={size}
+        className="opacity-80"
       />
     );
   const Icon = KIND_ICON[m.kind];

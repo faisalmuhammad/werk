@@ -16,6 +16,7 @@ import type {UserTheme} from '@n8n-werk/protocol/host-api/ipc';
 import type {AppContext} from '../app-context';
 import type {Handlers} from '../dispatcher';
 import {requireDesktop} from '../env';
+import {iconLibrary} from './icon-packs';
 
 type ThemeDeps = Pick<AppContext, 'env' | 'events'>;
 
@@ -259,4 +260,30 @@ export function themeHandlers(
       if (error) throw new Error(error);
     },
   };
+}
+
+export function iconThemeHandlers(ctx: ThemeDeps): {
+  handlers: Pick<Handlers, 'iconThemes' | 'selectIconTheme' | 'openIconThemes'>;
+  close(): void;
+} {
+  const dir = join(themesDir(ctx.env), '..', 'icon-themes');
+  const library = iconLibrary(dir, () =>
+    ctx.events.push('iconThemesChanged', null),
+  );
+
+  const handlers: Pick<
+    Handlers,
+    'iconThemes' | 'selectIconTheme' | 'openIconThemes'
+  > = {
+    iconThemes: library.list,
+    selectIconTheme: library.select,
+    async openIconThemes() {
+      const desktop = requireDesktop(ctx.env);
+      await library.list();
+      const error = await desktop.openPath(dir);
+      if (error) throw new Error(error);
+    },
+  };
+
+  return {handlers, close: library.close};
 }

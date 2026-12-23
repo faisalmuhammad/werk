@@ -1123,6 +1123,9 @@ export const invokes = {
   dismissDetectedSkillSource: returns<SkillSourcesView>()(
     z.tuple([z.string().min(1)]),
   ),
+  iconThemes: returns<IconThemeState>()(none),
+  openIconThemes: returns()(none),
+  selectIconTheme: returns()(z.tuple([z.string().max(255)])),
   /** Themes the user added: each folder in `~/.n8n-loop/themes` with a `theme.css`, by name. Read-only. */
   themes: returns<UserTheme[]>()(none),
   /** Shows the themes folder in Finder, making it with an example theme the first time. */
@@ -1868,6 +1871,7 @@ export interface Pushes {
   updateChanged: UpdateState;
   /** The keep-awake choice changed, or the computer started or stopped being kept awake. */
   keepAwakeChanged: KeepAwakeState;
+  iconThemesChanged: null;
   /** A theme in the themes folder was added, edited or removed; theme lists should fetch again. */
   themesChanged: null;
   /** The user's `keymap.json` was saved, made or removed; the keys should be fetched again. */
@@ -1910,6 +1914,21 @@ export interface UserKeymap {
 export interface McpInstallRequest {
   name: string;
   url: string;
+}
+
+export interface IconPack {
+  id: string;
+  name: string;
+  icons: Record<string, string>;
+  fileNames: Record<string, string>;
+  fileExtensions: Record<string, string>;
+  images: Record<string, string>;
+}
+
+export interface IconThemeState {
+  packs: IconPack[];
+  active: string;
+  invalid: string[];
 }
 
 /** A theme the user added: its folder's name and its `theme.css`, applied over the n8n theme's tokens. */

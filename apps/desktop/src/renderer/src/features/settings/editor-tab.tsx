@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import {useEffect, useState, useSyncExternalStore} from 'react';
 
-import {FileIconPicker} from '@/components/file-type-icon';
 import {
   SettingsCard,
   SettingsHeader,
@@ -49,6 +48,7 @@ import {setVimMode, useVimMode} from '@/lib/vim-mode';
 import {markExplicitWebSignOut} from '@/lib/web-session';
 
 import type {Save} from './agent-tab';
+import {FileIconPicker} from './file-icon-picker';
 
 const options = [
   {value: 'system', label: 'System', icon: <MonitorIcon size={12} />},
@@ -498,7 +498,7 @@ export function EditorTab({
       >
         <SettingsCard>
           <ThemePicker />
-          <FileIconPicker />
+          {local() && <FileIconPicker />}
           <SettingsRow
             title="Mode"
             description={

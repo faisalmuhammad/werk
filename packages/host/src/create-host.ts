@@ -31,7 +31,7 @@ import {scriptsHandlers} from './handlers/scripts-handlers';
 import {settingsHandlers} from './handlers/settings-handlers';
 import {skillHandlers} from './handlers/skill-handlers';
 import {terminalHandlers} from './handlers/terminal-handlers';
-import {themeHandlers} from './handlers/theme-handlers';
+import {themeHandlers, iconThemeHandlers} from './handlers/theme-handlers';
 import {threadHandlers} from './handlers/thread-handlers';
 import {threadRoutineHandlers} from './handlers/thread-routine-handlers';
 import {projectTaskStarter, todoHandlers} from './handlers/todo-handlers';
@@ -54,7 +54,10 @@ import {ArchivePurger} from './threads/archive-purge';
 import {reviewHandlers} from './threads/review';
 import {worktreeService} from './worktrees/worktree-service';
 
-function hostHandlers(ctx: AppContext) {
+function hostHandlers(
+  ctx: AppContext,
+  icons: ReturnType<typeof iconThemeHandlers>,
+) {
   const worktrees = worktreeService(ctx);
   const threads = threadHandlers(ctx, worktrees);
 
@@ -129,6 +132,7 @@ function hostHandlers(ctx: AppContext) {
     ...mcpHandlers(ctx),
     ...skillHandlers(ctx),
     ...themeHandlers(ctx),
+    ...icons.handlers,
     ...keymapHandlers(ctx),
     ...importHandlers(ctx),
     ...memoryHandlers(ctx),
@@ -250,7 +254,8 @@ export async function createHost({
   if (catalogPolicy === 'on-demand') await context.loadCachedCatalog();
   // Cloud may have been turned off since the app last ran with a thread open there.
   context.cloudChanged();
-  const handlers = hostHandlers(context);
+  const icons = iconThemeHandlers(context);
+  const handlers = hostHandlers(context, icons);
 
   // Show cached routes at once. Refresh their metadata before checking the gateway.
   const refreshGateways = () => {
@@ -381,6 +386,7 @@ export async function createHost({
 
       try {
         disposed = true;
+        icons.close();
 
         if (catalogTimer) {
           clearInterval(catalogTimer);
