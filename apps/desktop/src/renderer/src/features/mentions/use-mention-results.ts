@@ -28,7 +28,7 @@ export function useMentionResults(
         paths => live && setFound({term, paths}),
         () => live && setFound({term, paths: []}),
       );
-    }, 120);
+    }, 35);
 
     return () => {
       live = false;

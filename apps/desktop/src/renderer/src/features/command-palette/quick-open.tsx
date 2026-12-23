@@ -99,7 +99,7 @@ export function QuickOpen({
         paths => live && setFound({term, paths}),
         () => live && setFound({term, paths: [], error: true}),
       );
-    }, 120);
+    }, 35);
 
     return () => {
       live = false;

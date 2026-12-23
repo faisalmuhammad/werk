@@ -329,3 +329,13 @@ async function gitDirs(
     return null;
   }
 }
+
+/** Share the explorer's native watch, even when only Quick Open is in use. */
+export function watchFileIndex(root: string, invalidate: () => void) {
+  return acquireWatch(root, true, [...IGNORED_SEGMENTS], {
+    onEvent: rel => {
+      if (!rel || !isIgnoredChange(rel)) invalidate();
+    },
+    onError: invalidate,
+  });
+}

@@ -68,7 +68,7 @@ import type {Storage} from './data/storage';
 import {watchThreadAt} from './dir-watch';
 import type {HostEnv} from './env';
 import type {HostEvents} from './events';
-import {CheckoutWatch, FileWatch} from './file-watch';
+import {CheckoutWatch, FileWatch, watchFileIndex} from './file-watch';
 import {fullAccessGate} from './full-access-gate';
 import {GitLocks} from './git/git-locks';
 import {GitQueue, type GitPlace} from './git/git-queue';
@@ -136,6 +136,7 @@ import {
   workspaceView,
 } from './views/workspace';
 import {WorkspaceFeed} from './workspace-feed';
+import {FileIndex} from './workspace/file-index';
 
 /** A checkout: a project's main one (`worktreeId` null) or one of its worktrees. */
 export interface Place {
@@ -185,6 +186,7 @@ export class AppContext {
   botEvents?: BotEvents;
   /** The folders the open file tree shows, watched for changes. */
   readonly fileWatch: FileWatch;
+  readonly fileIndex = new FileIndex(watchFileIndex);
   /** The checkout Source Control shows, watched so it refreshes when anything git status shows changes. */
   readonly checkoutWatch: CheckoutWatch;
   /** Local-only things kept per checkout, e.g. desktop's terminal tabs; set by the app that runs the host. */

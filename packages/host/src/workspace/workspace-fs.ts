@@ -17,13 +17,13 @@ import {fileView} from '@n8n-werk/protocol/host-api/preview';
 import type {AppContext} from '../app-context';
 import {locateFile} from '../locate-file';
 import {ripgrepArgs} from '../search-args';
+import {FileIndex, FileMatches} from './file-index';
 
 /** Past these a file isn't shown in a tab: open it in its own app instead. */
 const MAX_TEXT_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_MATCHES = 200;
 const MAX_FILES_LISTED = 200_000;
-const MAX_FILE_MATCHES = 100;
 
 const IMAGE_TYPES: Record<string, string> = {
   '.png': 'image/png',
@@ -80,35 +80,6 @@ export interface WorkspaceFS {
     options?: SearchOptions,
   ): Promise<CodeMatch[]>;
   searchFiles(path: string, query: string): Promise<string[]>;
-}
-
-/** Subsequence match, scored so prefix and word-start hits rank first; -1 for no match. */
-function fuzzy(q: string, t: string): number {
-  const at = t.indexOf(q);
-  if (at === 0) return 1000;
-  if (at > 0) return (/[\s/._-]/.test(t[at - 1]!) ? 800 : 500) - at;
-  let i = 0;
-  let s = 0;
-
-  for (let j = 0; j < t.length && i < q.length; j++)
-    if (t[j] === q[i]) {
-      s += j === 0 || /[\s/._-]/.test(t[j - 1]!) ? 10 : 1;
-      i++;
-    }
-
-  return i === q.length ? s : -1;
-}
-
-/** How well a path matches a file-name search: hits in the file's own name beat hits in its folders. */
-function pathScore(query: string, path: string): number {
-  const q = query.toLowerCase().replace(/\s+/g, '');
-  const p = path.toLowerCase();
-  const name = p.slice(p.lastIndexOf('/') + 1);
-  const inName = fuzzy(q, name);
-  if (inName >= 0) return 10_000 + inName - name.length;
-  const inPath = fuzzy(q, p);
-
-  return inPath < 0 ? -1 : inPath - p.length / 100;
 }
 
 /** Shared artifact classification pipeline for local and cloud file reads. */
@@ -318,18 +289,22 @@ function rgFiles(
  * plus gitignored `.env*` files; gitless folders skip dotfiles/dotfolders so internal state like `.n8n-loop` stays hidden.
  */
 async function listLocalFiles(cwd: string, hidden = true): Promise<string[]> {
-  const files = await rgFiles(cwd, ['!.git'], hidden);
-  if (!hidden) return files;
+  if (!hidden) return rgFiles(cwd, ['!.git'], false);
+
+  const [files, env] = await Promise.all([
+    rgFiles(cwd, ['!.git']),
+    rgFiles(cwd, [
+      '--no-ignore',
+      '.env*',
+      '!**/.git',
+      '!**/node_modules',
+      '!**/dist',
+      '!**/build',
+      '!**/.turbo',
+    ]).catch(() => []),
+  ]);
+  if (!env.length) return files;
   const seen = new Set(files);
-  const env = await rgFiles(cwd, [
-    '--no-ignore',
-    '.env*',
-    '!**/.git',
-    '!**/node_modules',
-    '!**/dist',
-    '!**/build',
-    '!**/.turbo',
-  ]).catch(() => []);
 
   for (const f of env) if (!seen.has(f)) files.push(f);
 
@@ -385,6 +360,7 @@ export class LocalWorkspaceFS implements WorkspaceFS {
   constructor(
     private readonly mounts: WorkspaceMount[],
     private readonly previewStage: AppContext['previewStage'],
+    private readonly index = new FileIndex(),
   ) {}
 
   get folderCount(): number {
@@ -585,22 +561,23 @@ export class LocalWorkspaceFS implements WorkspaceFS {
     return out.slice(0, MAX_MATCHES);
   }
 
+  private files(abs: string) {
+    const hidden = isInGitRepo(abs);
+
+    return this.index.get(abs, () => listLocalFiles(abs, hidden), {hidden});
+  }
+
+  async warmFiles(path: string) {
+    for (const {abs} of this.searchDirs(path)) await this.files(abs);
+  }
+
   async searchFiles(path: string, query: string): Promise<string[]> {
-    const scored: {path: string; s: number}[] = [];
+    const matches = new FileMatches(query);
 
-    for (const {name, abs} of this.searchDirs(path)) {
-      const hidden = isInGitRepo(abs);
+    for (const {name, abs} of this.searchDirs(path))
+      matches.add(name, await this.files(abs));
 
-      for (const f of await listLocalFiles(abs, hidden)) {
-        const s = pathScore(query, f);
-        if (s >= 0) scored.push({path: `${name}/${f}`, s});
-      }
-    }
-
-    return scored
-      .sort((a, b) => b.s - a.s)
-      .slice(0, MAX_FILE_MATCHES)
-      .map(x => x.path);
+    return matches.paths();
   }
 }
 
@@ -612,6 +589,8 @@ export class CloudWorkspaceFS implements WorkspaceFS {
   constructor(
     private readonly box: CloudSandbox,
     private readonly previewStage: AppContext['previewStage'],
+    private readonly index = new FileIndex(),
+    private readonly sandboxKey = 'cloud',
   ) {}
 
   get folderCount(): number {
@@ -812,7 +791,7 @@ export class CloudWorkspaceFS implements WorkspaceFS {
   }
 
   async searchFiles(path: string, query: string): Promise<string[]> {
-    const scored: {path: string; s: number}[] = [];
+    const matches = new FileMatches(query);
     const cmd =
       `if command -v rg >/dev/null 2>&1; then ` +
       `rg --files --hidden --color=never -g '!.git' . ; ` +
@@ -821,21 +800,21 @@ export class CloudWorkspaceFS implements WorkspaceFS {
       `else find . -maxdepth 8 -not -path '*/.git/*' -not -path '*/node_modules/*' -type f ; fi | head -n ${MAX_FILES_LISTED}`;
 
     for (const {name, abs} of this.searchDirs(path)) {
-      const res = await this.box.exec(cmd, {cwd: abs, timeoutMs: 15_000});
-      const files = res.output
-        .split('\n')
-        .map(l => l.trim().replace(/^\.\//, ''))
-        .filter(Boolean);
+      const files = await this.index.get(
+        abs,
+        async () => {
+          const res = await this.box.exec(cmd, {cwd: abs, timeoutMs: 15_000});
 
-      for (const f of files) {
-        const s = pathScore(query, f);
-        if (s >= 0) scored.push({path: `${name}/${f}`, s});
-      }
+          return res.output
+            .split('\n')
+            .map(l => l.trim().replace(/^\.\//, ''))
+            .filter(Boolean);
+        },
+        {sandbox: this.sandboxKey},
+      );
+      matches.add(name, files);
     }
 
-    return scored
-      .sort((a, b) => b.s - a.s)
-      .slice(0, MAX_FILE_MATCHES)
-      .map(x => x.path);
+    return matches.paths();
   }
 }

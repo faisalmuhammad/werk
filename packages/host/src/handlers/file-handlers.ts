@@ -59,7 +59,7 @@ export function fileHandlers(
     AppContext,
     'store' | 'cloud' | 'env' | 'fileWatch' | 'previewStage'
   > &
-    Partial<Pick<AppContext, 'userEdits' | 'bots' | 'telemetry'>>,
+    Partial<Pick<AppContext, 'userEdits' | 'bots' | 'telemetry' | 'fileIndex'>>,
 ): Pick<
   Handlers,
   | 'findFile'
@@ -98,12 +98,15 @@ export function fileHandlers(
       return new CloudWorkspaceFS(
         ctx.cloud.sandbox(projectId, threadId),
         ctx.previewStage,
+        ctx.fileIndex,
+        JSON.stringify([projectId, threadId]),
       );
     }
 
     return new LocalWorkspaceFS(
       store.mounts(projectId, threadId),
       ctx.previewStage,
+      ctx.fileIndex,
     );
   }
 
@@ -234,6 +237,7 @@ export function fileHandlers(
       if (!fs) throw new Error(`${path} isn't in this project.`);
       const result = await fs.saveFile(path, text, expected);
       if (!result.saved) return result;
+      if (expected === null) ctx.fileIndex?.clear();
 
       const threadId = store.activeThreadId;
       if (threadId)
@@ -252,6 +256,7 @@ export function fileHandlers(
       const fs = activeWorkspaceFS();
       if (!fs) throw new Error(`${path} isn't in this project.`);
       const where = await fs.saveFileAsset(path, base64);
+      ctx.fileIndex?.clear();
       const savedPath =
         fs.folderCount > 1
           ? `${where.folder}/${where.relative}`
@@ -285,6 +290,11 @@ export function fileHandlers(
       );
 
       ctx.fileWatch.start(roots);
+      const fs = activeWorkspaceFS();
+      if (fs instanceof LocalWorkspaceFS)
+        void fs.warmFiles(path).catch(() => {
+          // A foreground request retries and reports any scan failure.
+        });
     },
 
     unwatchFiles() {
@@ -336,6 +346,7 @@ export function fileHandlers(
         await mkdir(dirname(abs), {recursive: true});
         await writeFile(abs, '', {flag: 'wx'});
       }
+      ctx.fileIndex?.clear();
     },
 
     async renamePath(path, name) {
@@ -356,6 +367,7 @@ export function fileHandlers(
       if (existsSync(dest) && !sameFile(dest, file.absolute))
         throw new Error(`${name} already exists.`);
       await rename(file.absolute, dest);
+      ctx.fileIndex?.clear();
     },
 
     async duplicatePath(path) {
@@ -372,6 +384,7 @@ export function fileHandlers(
         destName = `${base} copy ${n}${ext}`;
 
       await cp(file.absolute, join(dir, destName), {recursive: true});
+      ctx.fileIndex?.clear();
 
       const slash = path.lastIndexOf('/');
 
@@ -386,6 +399,7 @@ export function fileHandlers(
 
       if (trash) await trash(file.absolute);
       else await rm(file.absolute, {recursive: true});
+      ctx.fileIndex?.clear();
     },
 
     pagePath(threadId, callId, page) {
