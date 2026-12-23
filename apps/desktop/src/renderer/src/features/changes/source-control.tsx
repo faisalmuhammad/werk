@@ -36,6 +36,7 @@ import {
   useState,
 } from 'react';
 
+import {FileTypeIcon} from '@/components/file-type-icon';
 import {
   isBoolean,
   isNullableString,
@@ -2069,6 +2070,7 @@ const FileRow = memo(function FileRow({
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
       >
         <StatusIcon status={status} />
+        <FileTypeIcon path={path} className="shrink-0" fallback={null} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span

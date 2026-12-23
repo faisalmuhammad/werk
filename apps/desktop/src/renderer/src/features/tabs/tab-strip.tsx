@@ -12,6 +12,7 @@ import {
   useState,
 } from 'react';
 
+import {FileTypeIcon} from '@/components/file-type-icon';
 import {PlusIcon, TerminalIcon, XIcon} from '@/components/icons';
 import {
   Tooltip,
@@ -254,6 +255,11 @@ export function TabStrip({
                 icon={
                   i.kind === 'terminal' ? (
                     <TerminalIcon size={14} />
+                  ) : i.menu?.kind === 'file' ? (
+                    <FileTypeIcon
+                      path={i.menu.path}
+                      fallback={<ArtifactIcon kind={i.kind} size={14} />}
+                    />
                   ) : (
                     <ArtifactIcon kind={i.kind} size={14} />
                   )

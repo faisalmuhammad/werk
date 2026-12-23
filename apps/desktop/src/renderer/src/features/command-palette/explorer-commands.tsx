@@ -7,6 +7,7 @@ import {
   TextSearchIcon,
 } from 'lucide-react';
 
+import {FileTypeIcon} from '@/components/file-type-icon';
 import {host} from '@/lib/host';
 import {shortcutHint} from '@/lib/shortcuts';
 
@@ -113,7 +114,7 @@ function filesIn(dir: string, open: ProjectFiles['open']) {
         id: `file:${path}`,
         group: 'Files',
         label: shown.slice(cut + 1),
-        icon: <FileIcon />,
+        icon: <FileTypeIcon path={path} fallback={<FileIcon />} />,
         detail: cut > 0 ? shown.slice(0, cut) : undefined,
         run: () => open(path),
       };
@@ -143,7 +144,7 @@ function folder(dir: string, files: ProjectFiles) {
               id: join(dir, e.name),
               group: 'Files',
               label: e.name,
-              icon: <FolderIcon />,
+              icon: <FileTypeIcon path={e.name} folder fallback={<FolderIcon />} />,
               placeholder: `Search ${e.name} by name or contents…`,
               items: folder(join(dir, e.name), files),
               search: searchIn(join(dir, e.name), files.open),
@@ -152,7 +153,7 @@ function folder(dir: string, files: ProjectFiles) {
               id: join(dir, e.name),
               group: 'Files',
               label: e.name,
-              icon: <FileIcon />,
+              icon: <FileTypeIcon path={e.name} fallback={<FileIcon />} />,
               run: () => files.open(join(dir, e.name)),
             },
       ),

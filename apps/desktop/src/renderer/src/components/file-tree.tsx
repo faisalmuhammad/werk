@@ -1,3 +1,4 @@
+import {FileTypeIcon} from '@/components/file-type-icon';
 import {ChevronRightIcon, FileIcon, FolderIcon} from '@/components/icons';
 import {cn} from '@/lib/utils';
 
@@ -110,7 +111,12 @@ function Entries({
       ))}
       {files.map(f => (
         <li key={f} className={cn(ROW, 'pl-[23px]')}>
-          <FileIcon size={13} className="shrink-0 text-muted-soft" />
+          <FileTypeIcon
+            path={f}
+            size={13}
+            className="shrink-0"
+            fallback={<FileIcon size={13} className="shrink-0 text-muted-soft" />}
+          />
           <span className="overflow-hidden text-ellipsis">{f}</span>
         </li>
       ))}

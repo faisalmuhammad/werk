@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useState, useSyncExternalStore} from 'react';
 
+import {FileIconPicker} from '@/components/file-type-icon';
 import {
   SettingsCard,
   SettingsHeader,
@@ -497,6 +498,7 @@ export function EditorTab({
       >
         <SettingsCard>
           <ThemePicker />
+          <FileIconPicker />
           <SettingsRow
             title="Mode"
             description={

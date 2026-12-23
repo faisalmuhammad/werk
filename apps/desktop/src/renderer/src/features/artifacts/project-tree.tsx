@@ -7,7 +7,6 @@ import {
   FileIcon,
   FilePlusIcon,
   FolderIcon,
-  FolderOpenIcon,
   PlusIcon,
   RotateCwIcon,
 } from 'lucide-react';
@@ -22,6 +21,7 @@ import {
   useState,
 } from 'react';
 
+import {FileTypeIcon} from '@/components/file-type-icon';
 import {isBoolean, useStoredState} from '@/app/use-stored-state';
 import {PanelAction, PanelEmpty, PanelHeader} from '@/components/panel-header';
 import {scrollRowIntoView} from '@/components/scroll-row-into-view';
@@ -765,13 +765,9 @@ export function ProjectTree({
           className="flex h-full items-center gap-1.5 pr-2"
         >
           {e.dir ? (
-            open ? (
-              <FolderOpenIcon size={14} className="shrink-0 text-muted-ink" />
-            ) : (
-              <FolderIcon size={14} className="shrink-0 text-muted-ink" />
-            )
+            <FileTypeIcon path={path} folder open={open} className="shrink-0 text-muted-ink" />
           ) : (
-            <FileIcon size={14} className="ml-[18px] shrink-0 text-muted-ink" />
+            <FileTypeIcon path={path} size={14} className="ml-[18px] shrink-0 text-muted-ink" />
           )}
           {editInput}
         </div>
@@ -847,17 +843,10 @@ export function ProjectTree({
                     open && 'rotate-90',
                   )}
                 />
-                {open ? (
-                  <FolderOpenIcon
-                    size={14}
-                    className="shrink-0 text-muted-ink"
-                  />
-                ) : (
-                  <FolderIcon size={14} className="shrink-0 text-muted-ink" />
-                )}
+                <FileTypeIcon path={path} folder open={open} className="shrink-0 text-muted-ink" />
               </>
             ) : (
-              <FileIcon
+              <FileTypeIcon path={path}
                 size={14}
                 className="ml-[18px] shrink-0 text-muted-ink"
               />
