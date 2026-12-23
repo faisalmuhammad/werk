@@ -49,7 +49,7 @@ export interface PaletteCommand {
    * Once `items` is open, more rows for what's typed, found elsewhere (the explorer searches file contents). Shown
    * under the filtered items, under their own group's header.
    */
-  search?: (query: string) => Promise<PaletteCommand[]>;
+  search?: (query: string, signal?: AbortSignal) => Promise<PaletteCommand[]>;
   /** Once `items` is open and empty, what to type, e.g. "Type to search inside files." */
   emptyHint?: string;
   /** Hidden until something is typed: rows also reachable through a group, like each thread under "Threads". */
@@ -116,7 +116,7 @@ export function CommandPalette({
   ref: Ref<PaletteHandle>;
   commands: () => PaletteCommand[];
   /** Optional host-side search merged into top-level results when the workspace thread list is truncated. */
-  search?: (query: string) => Promise<PaletteCommand[]>;
+  search?: (query: string, signal?: AbortSignal) => Promise<PaletteCommand[]>;
 }) {
   const [open, setOpen] = useState(false);
   const [startAt, setStartAt] = useState<string>();
@@ -265,11 +265,12 @@ export function CommandPalette({
   const searchKey = hasSearch && term.length >= minLen ? term : '';
   useEffect(() => {
     if (!searchKey || !hasSearch) return;
+    const controller = new AbortController();
     let live = true;
     const timer = setTimeout(() => {
       const fn = activeSearchRef.current;
       if (!fn) return;
-      fn(searchKey).then(
+      fn(searchKey, controller.signal).then(
         items => live && setFound({for: searchKey, items}),
         (err: unknown) =>
           live &&
@@ -284,6 +285,7 @@ export function CommandPalette({
 
     return () => {
       live = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [hasSearch, parent, debounceMs, searchKey]);

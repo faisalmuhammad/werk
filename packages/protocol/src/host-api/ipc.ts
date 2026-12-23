@@ -1316,8 +1316,13 @@ export const invokes = {
    * folders) in a folder of the open project, given as for listDir. Honours .gitignore; capped at a hundred.
    */
   searchFiles: returns<string[]>()(
-    z.tuple([z.string().max(4096), z.string().min(1).max(500)]),
+    z.tuple([
+      z.string().max(4096),
+      z.string().min(1).max(500),
+      z.string().uuid().optional(),
+    ]),
   ),
+  cancelFileSearch: returns()(z.tuple([z.string().uuid()])),
   /** Creates an empty file or folder at a path of the open project, given as for listDir; its parent must exist. */
   createEntry: returns()(
     z.tuple([z.string().min(1).max(4096), z.enum(['file', 'folder'])]),

@@ -304,3 +304,34 @@ test('a link inside the project to a folder elsewhere lets nothing be created, m
 
   await host.dispose(0);
 });
+
+test('filename search tracks creates, moves, deletes and ignore rules across edits', async t => {
+  const {host, app} = await setup();
+  t.after(() => host.dispose(0));
+  const api = host.handlers;
+  await api.createEntry('app/src/keep.ts', 'file');
+  writeFileSync(join(app, '.ignore'), 'skip.ts\n');
+  assert.deepEqual(await api.searchFiles('', 'keep'), ['app/src/keep.ts']);
+  await api.createEntry('app/src/skip.ts', 'file');
+  assert.deepEqual(await api.searchFiles('', 'skip'), []);
+  await api.createEntry('app/src/fresh.ts', 'file');
+  assert.deepEqual(await api.searchFiles('', 'fresh'), ['app/src/fresh.ts']);
+  await api.renamePath('app/src/fresh.ts', 'moved.ts');
+  assert.deepEqual(await api.searchFiles('', 'fresh'), []);
+  assert.deepEqual(await api.searchFiles('', 'moved'), ['app/src/moved.ts']);
+  await api.deletePath('app/src/moved.ts');
+  assert.deepEqual(await api.searchFiles('', 'moved'), []);
+});
+
+test('cancelling one picker leaves the shared scan available to another', async t => {
+  const {host} = await setup();
+  t.after(() => host.dispose(0));
+  const api = host.handlers;
+  await api.createEntry('app/fresh.ts', 'file');
+  const id = crypto.randomUUID();
+  const first = api.searchFiles('', 'fresh', id);
+  const next = api.searchFiles('', 'fresh', crypto.randomUUID());
+  await api.cancelFileSearch(id);
+  assert.deepEqual(await first, []);
+  assert.deepEqual(await next, ['app/fresh.ts']);
+});

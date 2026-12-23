@@ -9,7 +9,7 @@ import {
   CommandSearch,
 } from '@/components/ui/command';
 import {Dialog, DialogContent} from '@/components/ui/dialog';
-import {host} from '@/lib/host';
+import {searchFileNames} from '@/lib/search-file-names';
 import {telemetry} from '@/lib/telemetry';
 
 import {
@@ -94,8 +94,9 @@ export function QuickOpen({
   useEffect(() => {
     if (!open || !term || picking) return;
     let live = true;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      host.searchFiles('', term).then(
+      searchFileNames('', term, controller.signal).then(
         paths => live && setFound({term, paths}),
         () => live && setFound({term, paths: [], error: true}),
       );
@@ -103,6 +104,7 @@ export function QuickOpen({
 
     return () => {
       live = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [open, term, picking, currentProjectId, currentWorktreeId]);

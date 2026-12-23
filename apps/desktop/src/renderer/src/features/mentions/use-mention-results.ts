@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useState} from 'react';
 
-import {host} from '@/lib/host';
+import {searchFileNames} from '@/lib/search-file-names';
 
 import {useMentionDirectory} from './mention-directory';
 import {mentionSections, type MentionScope} from './mention-search';
@@ -23,8 +23,9 @@ export function useMentionResults(
   useEffect(() => {
     if (!wantsFiles) return;
     let live = true;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      host.searchFiles('', term).then(
+      searchFileNames('', term, controller.signal).then(
         paths => live && setFound({term, paths}),
         () => live && setFound({term, paths: []}),
       );
@@ -32,6 +33,7 @@ export function useMentionResults(
 
     return () => {
       live = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [wantsFiles, term]);

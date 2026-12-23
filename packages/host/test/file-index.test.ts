@@ -77,3 +77,56 @@ test('top 100 keeps ties stable across mounts and ranks names ahead of folders',
   ]);
   index.clear();
 });
+
+test('edits update the affected paths without rescanning the workspace', async () => {
+  let scans = 0;
+  const index = new FileIndex();
+  const read = () =>
+    index.get(
+      '/repo',
+      async () => {
+        scans++;
+        return ['src/keep.ts', 'src/old.ts'];
+      },
+      {
+        refresh: async paths => {
+          assert.deepEqual(paths, ['src/old.ts', 'src/new.ts']);
+          return ['src/new.ts'];
+        },
+      },
+    );
+  const first = await read();
+  index.changed('/repo/src/old.ts');
+  index.changed('/repo/src/new.ts');
+  index.changed('/repo/src/new.ts');
+  index.changed('/repo-other/src/other.ts');
+  const next = await read();
+  assert.equal(first[0], next[0]);
+  assert.deepEqual(
+    next.map(f => f.path),
+    ['src/keep.ts', 'src/new.ts'],
+  );
+  assert.equal(scans, 1);
+  index.changed('/repo/.gitignore');
+  await read();
+  assert.equal(scans, 2);
+  index.clear();
+});
+
+test('cancellation stops ranking before later batches', async () => {
+  const index = new FileIndex();
+  const files = await index.get('/', async () => [
+    ...Array<string>(8192).fill('other'),
+    'target',
+  ]);
+  const controller = new AbortController();
+  const matches = new FileMatches('target');
+  const pending = matches.rank('repo', files, controller.signal);
+  controller.abort();
+  await pending;
+  assert.deepEqual(matches.paths(), []);
+  const next = new FileMatches('target');
+  await next.rank('repo', files, new AbortController().signal);
+  assert.deepEqual(next.paths(), ['repo/target']);
+  index.clear();
+});

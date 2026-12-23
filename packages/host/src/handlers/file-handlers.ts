@@ -78,12 +78,14 @@ export function fileHandlers(
   | 'watchFiles'
   | 'unwatchFiles'
   | 'searchFiles'
+  | 'cancelFileSearch'
   | 'createEntry'
   | 'renamePath'
   | 'duplicatePath'
   | 'deletePath'
 > {
   const {store} = ctx;
+  const searches = new Map<string, AbortController>();
 
   const isCloud = (threadId: string | null) =>
     Boolean(ctx.env.cloudOnly) || store.placement(threadId) === 'cloud';
@@ -237,7 +239,7 @@ export function fileHandlers(
       if (!fs) throw new Error(`${path} isn't in this project.`);
       const result = await fs.saveFile(path, text, expected);
       if (!result.saved) return result;
-      if (expected === null) ctx.fileIndex?.clear();
+      if (expected === null && fs.kind === 'cloud') ctx.fileIndex?.clear();
 
       const threadId = store.activeThreadId;
       if (threadId)
@@ -256,7 +258,7 @@ export function fileHandlers(
       const fs = activeWorkspaceFS();
       if (!fs) throw new Error(`${path} isn't in this project.`);
       const where = await fs.saveFileAsset(path, base64);
-      ctx.fileIndex?.clear();
+      if (fs.kind === 'cloud') ctx.fileIndex?.clear();
       const savedPath =
         fs.folderCount > 1
           ? `${where.folder}/${where.relative}`
@@ -301,10 +303,33 @@ export function fileHandlers(
       ctx.fileWatch.stop();
     },
 
-    async searchFiles(path, query): Promise<string[]> {
+    async searchFiles(path, query, id): Promise<string[]> {
       const fs = activeWorkspaceFS();
+      if (!fs) return [];
+      if (!id) return fs.searchFiles(path, query);
 
-      return fs ? fs.searchFiles(path, query) : [];
+      // Cancel only this consumer. The replacement query may need the same scan.
+      const controller = new AbortController();
+      searches.get(id)?.abort();
+      searches.set(id, controller);
+      const cancelled = new Promise<string[]>(resolve => {
+        controller.signal.addEventListener('abort', () => resolve([]), {
+          once: true,
+        });
+      });
+
+      try {
+        return await Promise.race([
+          fs.searchFiles(path, query, controller.signal),
+          cancelled,
+        ]);
+      } finally {
+        if (searches.get(id) === controller) searches.delete(id);
+      }
+    },
+
+    cancelFileSearch(id) {
+      searches.get(id)?.abort();
     },
 
     filePath(path) {
@@ -346,7 +371,7 @@ export function fileHandlers(
         await mkdir(dirname(abs), {recursive: true});
         await writeFile(abs, '', {flag: 'wx'});
       }
-      ctx.fileIndex?.clear();
+      ctx.fileIndex?.changed(abs);
     },
 
     async renamePath(path, name) {
@@ -367,7 +392,8 @@ export function fileHandlers(
       if (existsSync(dest) && !sameFile(dest, file.absolute))
         throw new Error(`${name} already exists.`);
       await rename(file.absolute, dest);
-      ctx.fileIndex?.clear();
+      ctx.fileIndex?.changed(file.absolute);
+      ctx.fileIndex?.changed(dest);
     },
 
     async duplicatePath(path) {
@@ -384,7 +410,7 @@ export function fileHandlers(
         destName = `${base} copy ${n}${ext}`;
 
       await cp(file.absolute, join(dir, destName), {recursive: true});
-      ctx.fileIndex?.clear();
+      ctx.fileIndex?.changed(join(dir, destName));
 
       const slash = path.lastIndexOf('/');
 
@@ -399,7 +425,7 @@ export function fileHandlers(
 
       if (trash) await trash(file.absolute);
       else await rm(file.absolute, {recursive: true});
-      ctx.fileIndex?.clear();
+      ctx.fileIndex?.changed(file.absolute);
     },
 
     pagePath(threadId, callId, page) {

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 
 import {host} from '@/lib/host';
+import {searchFileNames} from '@/lib/search-file-names';
 import {shortcutHint} from '@/lib/shortcuts';
 
 import type {PaletteCommand} from './command-palette';
@@ -103,8 +104,11 @@ function searchIn(dir: string, open: ProjectFiles['open']) {
 
 /** Files in the folder whose path matches what's typed; picking one opens it. */
 function filesIn(dir: string, open: ProjectFiles['open']) {
-  return async (query: string): Promise<PaletteCommand[]> =>
-    (await host.searchFiles(dir, query)).map(path => {
+  return async (
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<PaletteCommand[]> =>
+    (await searchFileNames(dir, query, signal)).map(path => {
       // Paths are relative to the folder being searched, so they stay short.
       const shown = dir ? path.slice(dir.length + 1) : path;
       const cut = shown.lastIndexOf('/');

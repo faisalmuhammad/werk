@@ -1,6 +1,14 @@
 import {spawn} from 'node:child_process';
 import {existsSync, statSync} from 'node:fs';
-import {mkdir, readdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import {dirname, extname, join, posix, relative} from 'node:path';
 
 import type {
@@ -79,7 +87,11 @@ export interface WorkspaceFS {
     query: string,
     options?: SearchOptions,
   ): Promise<CodeMatch[]>;
-  searchFiles(path: string, query: string): Promise<string[]>;
+  searchFiles(
+    path: string,
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<string[]>;
 }
 
 /** Shared artifact classification pipeline for local and cloud file reads. */
@@ -228,9 +240,11 @@ function rgFiles(
   cwd: string,
   globs: string[],
   hidden = true,
+  shallow = false,
 ): Promise<string[]> {
   const args = ['--files', ...(hidden ? ['--hidden'] : []), '--color=never'];
 
+  if (shallow) args.push('--max-depth=1');
   for (const g of globs)
     if (g === '--no-ignore') args.push(g);
     else args.push('-g', g);
@@ -288,20 +302,29 @@ function rgFiles(
  * Every file in a local folder, as ripgrep sees them (honouring .gitignore, .git out). Git folders include hidden files
  * plus gitignored `.env*` files; gitless folders skip dotfiles/dotfolders so internal state like `.n8n-loop` stays hidden.
  */
-async function listLocalFiles(cwd: string, hidden = true): Promise<string[]> {
-  if (!hidden) return rgFiles(cwd, ['!.git'], false);
+async function listLocalFiles(
+  cwd: string,
+  hidden = true,
+  shallow = false,
+): Promise<string[]> {
+  if (!hidden) return rgFiles(cwd, ['!.git'], false, shallow);
 
   const [files, env] = await Promise.all([
-    rgFiles(cwd, ['!.git']),
-    rgFiles(cwd, [
-      '--no-ignore',
-      '.env*',
-      '!**/.git',
-      '!**/node_modules',
-      '!**/dist',
-      '!**/build',
-      '!**/.turbo',
-    ]).catch(() => []),
+    rgFiles(cwd, ['!.git'], true, shallow),
+    rgFiles(
+      cwd,
+      [
+        '--no-ignore',
+        '.env*',
+        '!**/.git',
+        '!**/node_modules',
+        '!**/dist',
+        '!**/build',
+        '!**/.turbo',
+      ],
+      true,
+      shallow,
+    ).catch(() => []),
   ]);
   if (!env.length) return files;
   const seen = new Set(files);
@@ -447,6 +470,7 @@ export class LocalWorkspaceFS implements WorkspaceFS {
 
       try {
         await writeFile(file.absolute, text, {encoding: 'utf8', flag: 'wx'});
+        this.index.changed(file.absolute);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
         if ((await stat(file.absolute)).isDirectory())
@@ -491,6 +515,7 @@ export class LocalWorkspaceFS implements WorkspaceFS {
 
       try {
         await writeFile(file.absolute, bytes, {flag: 'wx'});
+        this.index.changed(file.absolute);
 
         return {
           folder: file.folder,
@@ -564,20 +589,77 @@ export class LocalWorkspaceFS implements WorkspaceFS {
   private files(abs: string) {
     const hidden = isInGitRepo(abs);
 
-    return this.index.get(abs, () => listLocalFiles(abs, hidden), {hidden});
+    return this.index.get(abs, () => listLocalFiles(abs, hidden), {
+      hidden,
+      refresh: async (paths, files) => {
+        // Re-list only the direct siblings of changed files. For directory moves,
+        // new subtrees or uncertain ignore ancestry, trust the full traversal.
+        if (files.length >= MAX_FILES_LISTED) return null;
+        const parents = new Set<string>();
+        const wanted = new Set(paths);
+        const present: string[] = [];
+
+        for (const path of paths) {
+          if (
+            path.split('/').some(part => !part || part === '..' || part === '.')
+          )
+            return null;
+          const info = await lstat(join(abs, path)).catch(() => null);
+          if (!info) {
+            if (files.some(f => f.path.startsWith(path + '/'))) return null;
+            continue;
+          }
+          if (!info.isFile()) return null;
+          if (files.some(f => f.path === path)) {
+            present.push(path);
+            continue;
+          }
+          const dir = path.slice(0, path.lastIndexOf('/') + 1);
+          if (
+            dir &&
+            !files.some(
+              f => f.path.startsWith(dir) && !f.name.startsWith('.env'),
+            )
+          )
+            return null;
+          parents.add(dir);
+          if (parents.size > 4) return null;
+        }
+
+        for (const dir of parents) {
+          const cwd = join(abs, dir);
+          if (
+            dir &&
+            (await realpath(cwd)) !==
+              (await realpath(abs).then(root => join(root, dir.slice(0, -1))))
+          )
+            return null;
+          for (const name of await listLocalFiles(cwd, hidden, true))
+            if (wanted.has(dir + name)) present.push(dir + name);
+        }
+
+        return present;
+      },
+    });
   }
 
   async warmFiles(path: string) {
     for (const {abs} of this.searchDirs(path)) await this.files(abs);
   }
 
-  async searchFiles(path: string, query: string): Promise<string[]> {
+  async searchFiles(
+    path: string,
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<string[]> {
     const matches = new FileMatches(query);
 
-    for (const {name, abs} of this.searchDirs(path))
-      matches.add(name, await this.files(abs));
+    for (const {name, abs} of this.searchDirs(path)) {
+      if (signal?.aborted) return [];
+      await matches.rank(name, await this.files(abs), signal);
+    }
 
-    return matches.paths();
+    return signal?.aborted ? [] : matches.paths();
   }
 }
 
@@ -790,7 +872,11 @@ export class CloudWorkspaceFS implements WorkspaceFS {
     return out.slice(0, MAX_MATCHES);
   }
 
-  async searchFiles(path: string, query: string): Promise<string[]> {
+  async searchFiles(
+    path: string,
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<string[]> {
     const matches = new FileMatches(query);
     const cmd =
       `if command -v rg >/dev/null 2>&1; then ` +
@@ -800,6 +886,7 @@ export class CloudWorkspaceFS implements WorkspaceFS {
       `else find . -maxdepth 8 -not -path '*/.git/*' -not -path '*/node_modules/*' -type f ; fi | head -n ${MAX_FILES_LISTED}`;
 
     for (const {name, abs} of this.searchDirs(path)) {
+      if (signal?.aborted) return [];
       const files = await this.index.get(
         abs,
         async () => {
@@ -812,9 +899,9 @@ export class CloudWorkspaceFS implements WorkspaceFS {
         },
         {sandbox: this.sandboxKey},
       );
-      matches.add(name, files);
+      await matches.rank(name, files, signal);
     }
 
-    return matches.paths();
+    return signal?.aborted ? [] : matches.paths();
   }
 }
